@@ -1,0 +1,1020 @@
+﻿import sys
+import os
+import json
+from pathlib import Path
+from datetime import date
+
+import streamlit as st
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = ROOT / "data"
+BUDGET_FILE = DATA_DIR / "budgets.json"
+
+os.chdir(ROOT)
+sys.path.insert(0, str(DATA_DIR))
+
+from models import Expense, Income
+from storage import save_transaction, load_transactions
+from budget import BudgetAdvisor
+
+st.set_page_config(
+    page_title="ExpenseFlow | Finance Dashboard",
+    page_icon="💚",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# ---------------- DESIGN SYSTEM ----------------
+
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+    --navy: #0D2530;
+    --green: #009B68;
+    --mint: #F1F7F4;
+    --text: #19332A;
+    --muted: #82958B;
+    --border: #E3ECE6;
+}
+
+html, body, [class*="css"] {
+    font-family: 'DM Sans', sans-serif;
+}
+
+.stApp {
+    background: var(--mint);
+    color: var(--text);
+}
+
+[data-testid="stHeader"] {
+    background: transparent;
+}
+
+[data-testid="stSidebar"] {
+    background: var(--navy);
+    border-right: 1px solid #203C43;
+}
+
+[data-testid="stSidebar"] * {
+    color: #EAF5EF !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label {
+    padding: 9px 12px;
+    border-radius: 9px;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+    background: #183D3B;
+}
+
+[data-testid="stSidebar"] hr {
+    border-color: #34504D;
+}
+
+.block-container {
+    max-width: 1500px;
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+h1, h2, h3 {
+    color: var(--text) !important;
+    letter-spacing: -0.6px;
+}
+
+p, label {
+    color: #61766B;
+}
+
+.small-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #82958B;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+}
+
+.page-heading {
+    font-size: 32px;
+    font-weight: 800;
+    color: #19332A;
+    margin: 5px 0;
+}
+
+.page-subtitle {
+    color: #82958B;
+    font-size: 14px;
+    margin-bottom: 24px;
+}
+
+.metric-card {
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 17px;
+    padding: 22px;
+    min-height: 142px;
+    box-shadow: 0 5px 18px rgba(25, 51, 42, 0.035);
+}
+
+.metric-top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.metric-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    background: #E8F7EF;
+}
+
+.metric-title {
+    color: #82958B;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.metric-value {
+    font-size: 27px;
+    font-weight: 800;
+    color: #19332A;
+    letter-spacing: -1px;
+}
+
+.metric-note {
+    font-size: 12px;
+    color: #91A198;
+    margin-top: 5px;
+}
+
+.section-card {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 17px;
+    padding: 22px;
+    box-shadow: 0 5px 18px rgba(25, 51, 42, 0.035);
+}
+
+.section-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #19332A;
+    margin-bottom: 5px;
+}
+
+.section-caption {
+    font-size: 12px;
+    color: #82958B;
+    margin-bottom: 18px;
+}
+
+div.stButton > button,
+div.stFormSubmitButton > button {
+    background: #009B68;
+    color: white;
+    border: none;
+    border-radius: 9px;
+    padding: 10px 18px;
+    font-weight: 700;
+}
+
+div.stButton > button:hover,
+div.stFormSubmitButton > button:hover {
+    background: #007D55;
+    color: white;
+    border: none;
+}
+
+div[data-baseweb="input"] input,
+div[data-baseweb="select"] {
+    border-radius: 9px;
+}
+
+[data-testid="stDataFrame"] {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+[data-testid="stMetric"] {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 15px;
+}
+
+hr {
+    border-color: var(--border);
+}
+
+footer {
+    visibility: hidden;
+}
+
+
+/* ===== EXPENSEFLOW PREMIUM SIDEBAR ===== */
+
+section[data-testid="stSidebar"] {
+    width: 265px !important;
+    min-width: 265px !important;
+    flex-shrink: 0 !important;
+}
+
+section[data-testid="stSidebar"] > div {
+    width: 265px !important;
+    min-width: 265px !important;
+    background: linear-gradient(
+        180deg, #0B222D 0%, #102D36 55%, #0B252F 100%
+    ) !important;
+    padding: 26px 17px 20px !important;
+}
+
+.brand-emblem {
+    width: 66px;
+    height: 66px;
+    min-width: 66px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 19px;
+    background: linear-gradient(
+        145deg, #12C98A, #008A60 70%, #006B4B
+    );
+    border: 1px solid rgba(184,255,220,.55);
+    box-shadow:
+        inset 2px 2px 5px rgba(255,255,255,.32),
+        inset -3px -4px 7px rgba(0,50,35,.35),
+        0 7px 20px rgba(0,180,120,.22);
+}
+
+[data-testid="stSidebar"] .brand-emblem svg {
+    filter: drop-shadow(0 3px 3px rgba(0,0,0,.3));
+}
+
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
+    line-height: 1.5;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] {
+    margin-top: 8px;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] > label {
+    display: none;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] {
+    gap: 8px !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label {
+    display: flex !important;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 9px 12px !important;
+    margin: 0 !important;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    transition: all .2s ease;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:hover {
+    background: rgba(255,255,255,.08);
+    border-color: rgba(255,255,255,.08);
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
+    background: linear-gradient(100deg,#087F5B,#07966A);
+    border-color: rgba(120,255,190,.3);
+    box-shadow: 0 4px 13px rgba(0,150,95,.2);
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label p {
+    color: #E8F5EF !important;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label > div:first-child {
+    margin-right: 10px;
+}
+
+[data-testid="stSidebar"] hr {
+    margin: 24px 0;
+    border-color: rgba(190,225,210,.18);
+}
+
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: 0.65rem;
+}
+
+/* Responsive sidebar */
+@media (max-width: 700px) {
+    section[data-testid="stSidebar"] > div {
+        padding: 18px 12px !important;
+    }
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+
+# ---------------- DATA MANAGEMENT ----------------
+
+def get_data():
+
+    records = load_transactions()
+
+    columns = [
+        "Type", "Amount", "Category", "Date", "Description"
+    ]
+
+    if not records:
+        return pd.DataFrame(columns=columns)
+
+    df = pd.DataFrame(records)
+
+    df["Amount"] = pd.to_numeric(
+        df["Amount"], errors="coerce"
+    )
+
+    df["Date"] = pd.to_datetime(
+        df["Date"], errors="coerce"
+    )
+
+    df.dropna(
+        subset=["Amount", "Date", "Category", "Type"],
+        inplace=True
+    )
+
+    df.drop_duplicates(inplace=True)
+
+    return df
+
+
+def get_budgets():
+
+    default = BudgetAdvisor().budgets.copy()
+
+    if BUDGET_FILE.exists():
+        try:
+            with open(BUDGET_FILE, "r") as file:
+                saved = json.load(file)
+
+            default.update(saved)
+
+        except (json.JSONDecodeError, OSError):
+            pass
+
+    return default
+
+
+def save_budgets(budgets):
+
+    DATA_DIR.mkdir(exist_ok=True)
+
+    with open(BUDGET_FILE, "w") as file:
+        json.dump(budgets, file, indent=4)
+
+
+def money(value):
+    return f"₹{value:,.2f}"
+
+
+def metric_card(icon, label, value, note):
+    st.markdown(f"""
+    <div class="metric-card">
+        <div class="metric-top">
+            <div class="metric-icon">{icon}</div>
+            <div class="metric-title">{label}</div>
+        </div>
+        <div class="metric-value">{value}</div>
+        <div class="metric-note">{note}</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+
+def page_header(section, title, subtitle):
+    st.markdown(
+        f'<div class="small-label">{section}</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown(
+        f'<div class="page-heading">{title}</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown(
+        f'<div class="page-subtitle">{subtitle}</div>',
+        unsafe_allow_html=True
+    )
+
+
+def chart_style(ax):
+    ax.set_facecolor("white")
+    ax.grid(axis="y", alpha=0.12)
+    ax.set_axisbelow(True)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_visible(False)
+    ax.spines["bottom"].set_color("#E3ECE6")
+    ax.tick_params(colors="#82958B")
+
+
+df = get_data()
+budgets = get_budgets()
+
+income_df = df[df["Type"] == "Income"]
+expense_df = df[df["Type"] == "Expense"]
+
+total_income = income_df["Amount"].sum()
+total_expense = expense_df["Amount"].sum()
+balance = total_income - total_expense
+
+
+# ---------------- SIDEBAR ----------------
+
+with st.sidebar:
+
+    st.markdown("""
+    <div style="padding:14px 4px 25px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+            <div class="brand-emblem">
+                <svg viewBox="0 0 64 64" width="43" height="43"
+                     xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="emerald" x1="0" y1="0"
+                                        x2="1" y2="1">
+                            <stop offset="0%" stop-color="#75F5BD"/>
+                            <stop offset="45%" stop-color="#10C982"/>
+                            <stop offset="100%" stop-color="#007A55"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M32 7 L53 19 V45 L32 57 L11 45 V19 Z"
+                          fill="none" stroke="#B9FFE0"
+                          stroke-width="2.5" opacity=".85"/>
+                    <path d="M32 15 L46 23 V41 L32 49 L18 41 V23 Z"
+                          fill="url(#emerald)"
+                          stroke="#D0FFE9" stroke-width="1.5"/>
+                    <path d="M23 35 L30 28 L36 33 L43 24"
+                          fill="none" stroke="#FFFFFF"
+                          stroke-width="3.5" stroke-linecap="round"
+                          stroke-linejoin="round"/>
+                    <path d="M37 24 H43 V30"
+                          fill="none" stroke="#FFFFFF"
+                          stroke-width="3" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <div>
+                <div style="font-size:23px;font-weight:800;">
+                    ExpenseFlow
+                </div>
+                <div style="font-size:9px;letter-spacing:2px;
+                color:#8AB6A7;">PERSONAL FINANCE</div>
+            </div>
+        </div>
+    </div>
+    <div style="font-size:11px;font-weight:700;
+    letter-spacing:1.5px;color:#85A79A;margin-bottom:12px;">
+        WORKSPACE
+    </div>
+    """, unsafe_allow_html=True)
+
+    page = st.radio(
+        "Navigation",
+        [
+            "Dashboard",
+            "Add Transaction",
+            "Transactions",
+            "Budget Manager",
+            "Analytics"
+        ],
+        label_visibility="collapsed"
+    )
+
+    st.markdown("---")
+
+    st.markdown("""
+    <div style="background:#183A3B;padding:16px;
+    border-radius:12px;margin-top:20px;">
+        <div style="font-weight:700;">Personal Finance</div>
+        <div style="font-size:12px;color:#9ABCB0;">
+            CSE101 Capstone Project
+        </div>
+    </div>
+    <br>
+    <div style="font-size:11px;color:#8BA99D;">
+        BUILT WITH PYTHON & STREAMLIT
+    </div>
+    """, unsafe_allow_html=True)
+
+
+# ---------------- DASHBOARD ----------------
+
+if page == "Dashboard":
+
+    page_header(
+        "FINANCIAL CONTROL CENTER",
+        "Welcome to your Dashboard",
+        "Your finances at a glance. Everything in one place."
+    )
+
+    st.markdown("""
+    <div style="background:white;border:1px solid #E3ECE6;
+    padding:12px 18px;border-radius:12px;margin-bottom:20px;">
+        <span style="color:#009B68;">●</span>
+        <span style="font-size:13px;color:#61766B;">
+            Live transaction data
+        </span>
+    </div>
+    """, unsafe_allow_html=True)
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    with c1:
+        metric_card("💰", "Total Income",
+                    money(total_income), "All recorded income")
+
+    with c2:
+        metric_card("💸", "Total Expenses",
+                    money(total_expense), "All recorded expenses")
+
+    with c3:
+        metric_card("📈", "Available Balance",
+                    money(balance), "Income minus expenses")
+
+    with c4:
+        metric_card("🧾", "Transactions",
+                    str(len(df)), "Total recorded entries")
+
+    st.write("")
+    left, right = st.columns([1.1, 1])
+
+    with left:
+
+        st.markdown("""
+        <div class="section-card">
+            <div class="section-title">Expense distribution</div>
+            <div class="section-caption">
+                Spending across different categories
+            </div>
+        """, unsafe_allow_html=True)
+
+        if not expense_df.empty:
+
+            category_data = expense_df.groupby(
+                "Category"
+            )["Amount"].sum()
+
+            fig, ax = plt.subplots(figsize=(7, 3.5))
+            category_data.plot(
+                kind="bar",
+                ax=ax,
+                color="#009B68",
+                width=0.55
+            )
+            chart_style(ax)
+            ax.set_ylabel("Amount (₹)", color="#82958B")
+            ax.set_xlabel("")
+            fig.tight_layout()
+            st.pyplot(fig)
+            plt.close(fig)
+
+        else:
+            st.info("Add expenses to view category distribution.")
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    with right:
+
+        st.markdown("""
+        <div class="section-card">
+            <div class="section-title">Income vs Expenses</div>
+            <div class="section-caption">
+                Overview of your financial position
+            </div>
+        """, unsafe_allow_html=True)
+
+        fig, ax = plt.subplots(figsize=(6, 3.5))
+
+        ax.bar(
+            ["Income", "Expenses"],
+            [total_income, total_expense],
+            color=["#009B68", "#E9A45B"],
+            width=0.48
+        )
+
+        chart_style(ax)
+        ax.set_ylabel("Amount (₹)", color="#82958B")
+        fig.tight_layout()
+        st.pyplot(fig)
+        plt.close(fig)
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    st.write("")
+
+    st.markdown("""
+    <div class="section-title">Recent Transactions</div>
+    <div class="section-caption">
+        Your latest financial activity
+    </div>
+    """, unsafe_allow_html=True)
+
+    if not df.empty:
+
+        recent = df.sort_values(
+            "Date", ascending=False
+        ).head(5).copy()
+
+        recent["Date"] = recent["Date"].dt.strftime("%d %b %Y")
+        recent["Amount"] = recent["Amount"].map(money)
+
+        st.dataframe(
+            recent,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+        st.info("No transactions yet. Add your first transaction.")
+
+
+# ---------------- ADD TRANSACTION ----------------
+
+elif page == "Add Transaction":
+
+    page_header(
+        "TRANSACTION MANAGEMENT",
+        "Add Transaction",
+        "Record your income and expenses."
+    )
+
+    st.markdown('<div class="section-card">', unsafe_allow_html=True)
+
+    with st.form("transaction_form"):
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            transaction_type = st.selectbox(
+                "Transaction Type",
+                ["Expense", "Income"]
+            )
+
+        with col2:
+            amount = st.number_input(
+                "Amount (₹)",
+                min_value=0.0,
+                step=100.0
+            )
+
+        col3, col4 = st.columns(2)
+
+        with col3:
+            category = st.selectbox(
+                "Category",
+                [
+                    "Food", "Travel", "Shopping",
+                    "Education", "Entertainment",
+                    "Salary", "Scholarship", "Other"
+                ]
+            )
+
+        with col4:
+            transaction_date = st.date_input(
+                "Transaction Date",
+                value=date.today()
+            )
+
+        description = st.text_input(
+            "Description",
+            placeholder="e.g. Monthly grocery shopping"
+        )
+
+        submitted = st.form_submit_button(
+            "Save Transaction",
+            use_container_width=True
+        )
+
+        if submitted:
+
+            if amount <= 0:
+                st.error("Amount must be greater than zero.")
+
+            elif not description.strip():
+                st.error("Please enter a description.")
+
+            else:
+
+                formatted_date = transaction_date.strftime(
+                    "%Y-%m-%d"
+                )
+
+                if transaction_type == "Expense":
+                    transaction = Expense(
+                        amount, category,
+                        formatted_date, description.strip()
+                    )
+                else:
+                    transaction = Income(
+                        amount, category,
+                        formatted_date, description.strip()
+                    )
+
+                try:
+                    save_transaction(transaction)
+                    st.success("Transaction saved successfully!")
+                    st.rerun()
+
+                except (OSError, ValueError) as error:
+                    st.error(f"Could not save transaction: {error}")
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+# ---------------- TRANSACTIONS ----------------
+
+elif page == "Transactions":
+
+    page_header(
+        "FINANCIAL RECORDS",
+        "Transaction History",
+        "Search, filter and review your financial activity."
+    )
+
+    if not df.empty:
+
+        c1, c2, c3 = st.columns(3)
+
+        with c1:
+            selected_type = st.selectbox(
+                "Transaction Type",
+                ["All", "Income", "Expense"]
+            )
+
+        with c2:
+            selected_category = st.selectbox(
+                "Category",
+                ["All"] + sorted(
+                    df["Category"].unique().tolist()
+                )
+            )
+
+        with c3:
+            search = st.text_input(
+                "Search description",
+                placeholder="Search..."
+            )
+
+        filtered = df.copy()
+
+        if selected_type != "All":
+            filtered = filtered[
+                filtered["Type"] == selected_type
+            ]
+
+        if selected_category != "All":
+            filtered = filtered[
+                filtered["Category"] == selected_category
+            ]
+
+        if search:
+            filtered = filtered[
+                filtered["Description"].str.contains(
+                    search, case=False, na=False
+                )
+            ]
+
+        st.markdown(
+            f"**{len(filtered)} transactions found**"
+        )
+
+        display = filtered.sort_values(
+            "Date", ascending=False
+        ).copy()
+
+        display["Date"] = display["Date"].dt.strftime(
+            "%d %b %Y"
+        )
+        display["Amount"] = display["Amount"].map(money)
+
+        st.dataframe(
+            display,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "Download CSV",
+            data=filtered.to_csv(index=False),
+            file_name="expense_transactions.csv",
+            mime="text/csv"
+        )
+
+    else:
+        st.info("No transaction records found.")
+
+
+# ---------------- BUDGET MANAGER ----------------
+
+elif page == "Budget Manager":
+
+    page_header(
+        "BUDGET CONTROL CENTER",
+        "Budget Manager",
+        "Plan your spending and monitor your monthly limits."
+    )
+
+    st.markdown("""
+    <div class="section-title">Manage your budgets</div>
+    <div class="section-caption">
+        Update category-wise monthly spending limits
+    </div>
+    """, unsafe_allow_html=True)
+
+    with st.form("budget_form"):
+
+        c1, c2 = st.columns(2)
+
+        with c1:
+            selected_category = st.selectbox(
+                "Select Category",
+                list(budgets.keys())
+            )
+
+        with c2:
+            new_limit = st.number_input(
+                "Monthly Budget (₹)",
+                min_value=1.0,
+                value=float(budgets[selected_category])
+            )
+
+        update = st.form_submit_button(
+            "Update Budget",
+            use_container_width=True
+        )
+
+        if update:
+            budgets[selected_category] = new_limit
+            save_budgets(budgets)
+            st.success("Budget updated successfully!")
+            st.rerun()
+
+    st.divider()
+
+    st.markdown("""
+    <div class="section-title">Budget utilization</div>
+    <div class="section-caption">
+        Track how much of each budget has been used
+    </div>
+    """, unsafe_allow_html=True)
+
+    for category, limit in budgets.items():
+
+        spent = expense_df[
+            expense_df["Category"] == category
+        ]["Amount"].sum()
+
+        progress = min(float(spent / limit), 1.0)
+
+        c1, c2 = st.columns([4, 1])
+
+        with c1:
+            st.markdown(
+                f"**{category}**  \n"
+                f"{money(spent)} spent of {money(limit)}"
+            )
+            st.progress(progress)
+
+        with c2:
+            if spent > limit:
+                st.error("Over budget")
+            else:
+                st.success(money(limit - spent) + " left")
+
+
+# ---------------- ANALYTICS ----------------
+
+elif page == "Analytics":
+
+    page_header(
+        "DATA & INSIGHTS",
+        "Financial Analytics",
+        "Understand your spending patterns with data."
+    )
+
+    if not df.empty:
+
+        average = (
+            expense_df["Amount"].mean()
+            if not expense_df.empty else 0
+        )
+
+        maximum = (
+            expense_df["Amount"].max()
+            if not expense_df.empty else 0
+        )
+
+        minimum = (
+            expense_df["Amount"].min()
+            if not expense_df.empty else 0
+        )
+
+        deviation = (
+            np.std(expense_df["Amount"])
+            if not expense_df.empty else 0
+        )
+
+        c1, c2, c3, c4 = st.columns(4)
+
+        c1.metric("Average Expense", money(average))
+        c2.metric("Highest Expense", money(maximum))
+        c3.metric("Lowest Expense", money(minimum))
+        c4.metric("Std. Deviation", money(deviation))
+
+        st.divider()
+
+        if not expense_df.empty:
+
+            monthly = expense_df.copy()
+
+            monthly["Month"] = monthly["Date"].dt.to_period(
+                "M"
+            ).astype(str)
+
+            monthly_data = monthly.groupby(
+                "Month"
+            )["Amount"].sum()
+
+            st.markdown("### Monthly Expense Trend")
+            st.line_chart(monthly_data)
+
+            st.markdown("### Category Performance")
+
+            category_data = expense_df.groupby(
+                "Category"
+            )["Amount"].sum().sort_values(
+                ascending=False
+            )
+
+            st.bar_chart(category_data)
+
+            st.success(
+                "Highest spending category: "
+                + str(category_data.idxmax())
+            )
+
+        report = (
+            "PERSONAL EXPENSE ANALYSIS\n"
+            "=========================\n"
+            f"Total Income: ₹{total_income:.2f}\n"
+            f"Total Expenses: ₹{total_expense:.2f}\n"
+            f"Balance: ₹{balance:.2f}\n"
+            f"Average Expense: ₹{average:.2f}\n"
+            f"Maximum Expense: ₹{maximum:.2f}\n"
+            f"Minimum Expense: ₹{minimum:.2f}\n"
+            f"Standard Deviation: ₹{deviation:.2f}\n"
+        )
+
+        if st.button("Generate Insights Report"):
+
+            DATA_DIR.mkdir(exist_ok=True)
+
+            with open(DATA_DIR / "insights.txt", "w") as file:
+                file.write(report)
+
+            st.success("Insights report generated successfully!")
+
+            st.download_button(
+                "Download Insights",
+                data=report,
+                file_name="financial_insights.txt"
+            )
+
+    else:
+        st.info("Add transactions to unlock financial analytics.")
+
+
+# ---------------- FOOTER ----------------
+
+st.divider()
+
+st.markdown("""
+<div style="text-align:center;padding:12px;color:#91A198;
+font-size:12px;">
+    ExpenseFlow • Personal Finance Management • Built with Python
+</div>
+""", unsafe_allow_html=True)
